@@ -1,0 +1,40 @@
+[Unit]
+Description=CampusPlus API
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=campusplus
+Group=campusplus
+WorkingDirectory=/opt/campusplus
+EnvironmentFile=/etc/campusplus/campusplus.env
+# Optional: keep the encryption key out of the environment file. Remove
+# CAMPUSNET_SESSION_SECRET from campusplus.env and store it encrypted with
+#   systemd-creds encrypt --name=CAMPUSNET_SESSION_SECRET secret.txt /etc/campusplus/session-secret.cred
+# LoadCredentialEncrypted=CAMPUSNET_SESSION_SECRET:/etc/campusplus/session-secret.cred
+ExecStart=/usr/bin/node /opt/campusplus/dist/server.js
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/campusplus
+CapabilityBoundingSet=
+LockPersonality=true
+UMask=0077
+PrivateDevices=true
+ProtectClock=true
+ProtectControlGroups=true
+ProtectHostname=true
+ProtectKernelLogs=true
+ProtectKernelModules=true
+ProtectKernelTunables=true
+RestrictNamespaces=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,15 @@
+services:
+  api:
+    build: .
+    env_file: .env
+    environment:
+      HOST: 0.0.0.0
+      PORT: "8787"
+      CAMPUSPLUS_DATABASE_PATH: /var/lib/campusplus/campusplus.sqlite
+    ports:
+      - "127.0.0.1:${CAMPUSPLUS_HOST_PORT:-8787}:8787"
+    volumes:
+      - campusplus-data:/var/lib/campusplus
+
+volumes:
+  campusplus-data:

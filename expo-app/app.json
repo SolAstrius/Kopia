@@ -1,0 +1,228 @@
+{
+  "expo": {
+    "name": "KOPIA",
+    "slug": "campusplus",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/images/icon-campusplus.png",
+    "scheme": [
+      "campusplus",
+      "constructors"
+    ],
+    "userInterfaceStyle": "light",
+    "ios": {
+      "bundleIdentifier": "com.vladimirlezhnev.kopia",
+      "buildNumber": "60",
+      "icon": "./assets/images/icon-campusplus.png",
+      "config": {
+        "usesNonExemptEncryption": false
+      },
+      "infoPlist": {
+        "NSAppTransportSecurity": {
+          "NSAllowsArbitraryLoads": false,
+          "NSAllowsLocalNetworking": true
+        }
+      },
+      "entitlements": {
+        "aps-environment": "production"
+      }
+    },
+    "android": {
+      "adaptiveIcon": {
+        "backgroundColor": "#FFFFFF",
+        "foregroundImage": "./assets/images/icon-campusplus.png"
+      },
+      "blockedPermissions": [
+        "android.permission.ACTIVITY_RECOGNITION",
+        "android.permission.POST_NOTIFICATIONS",
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.SYSTEM_ALERT_WINDOW",
+        "android.permission.WRITE_EXTERNAL_STORAGE"
+      ],
+      "package": "com.kopia.kopia",
+      "versionCode": 25,
+      "softwareKeyboardLayoutMode": "resize",
+      "predictiveBackGestureEnabled": false
+    },
+    "web": {
+      "output": "static",
+      "favicon": "./assets/images/icon-campusplus.png"
+    },
+    "plugins": [
+      "expo-router",
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Allow KOPIA to scan campus payment QR codes.",
+          "microphonePermission": false,
+          "recordAudioAndroid": false,
+          "barcodeScannerEnabled": true
+        }
+      ],
+      [
+        "expo-secure-store",
+        {
+          "configureAndroidBackup": true,
+          "faceIDPermission": false
+        }
+      ],
+      [
+        "expo-splash-screen",
+        {
+          "backgroundColor": "#FFFFFF",
+          "image": "./assets/images/icon-campusplus.png",
+          "imageWidth": 112
+        }
+      ],
+      "./plugins/with-minimal-permissions.js",
+      "./plugins/with-android-native-crash-capture.js",
+      "./plugins/with-workmanager-version.js",
+      "./plugins/with-android-release-optimization.js",
+      "expo-sqlite",
+      [
+        "expo-notifications",
+        {
+          "enableBackgroundRemoteNotifications": false
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Choose a photo for your local campus card.",
+          "cameraPermission": "Allow KOPIA to scan campus payment QR codes.",
+          "microphonePermission": false
+        }
+      ],
+      "expo-image",
+      "expo-web-browser",
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "enableMinifyInReleaseBuilds": true,
+            "enableShrinkResourcesInReleaseBuilds": true,
+            "buildArchs": [
+              "arm64-v8a"
+            ]
+          }
+        }
+      ],
+      [
+        "expo-widgets",
+        {
+          "widgets": [
+            {
+              "name": "BalanceWidget",
+              "displayName": "Printer balance",
+              "description": "Your printer balance at a glance.",
+              "ios": { "supportedFamilies": ["systemSmall", "systemMedium"] }
+            },
+            {
+              "name": "LectureWidget",
+              "displayName": "Next lecture",
+              "description": "Time and location of your next class.",
+              "ios": { "supportedFamilies": ["systemSmall", "systemMedium"] }
+            },
+            {
+              "name": "TransportWidget",
+              "displayName": "Leaving campus",
+              "description": "Live bus and RS1 departures.",
+              "ios": { "supportedFamilies": ["systemMedium", "systemLarge"] }
+            },
+            {
+              "name": "FoodWidget",
+              "displayName": "Campus menu",
+              "description": "What's on the menu right now.",
+              "ios": { "supportedFamilies": ["systemMedium", "systemLarge"] }
+            },
+            {
+              "name": "HomeworkWidget",
+              "displayName": "Homework due",
+              "description": "Your next assignment deadline.",
+              "ios": { "supportedFamilies": ["systemSmall", "systemMedium"] }
+            }
+          ]
+        }
+      ],
+      "expo-sharing",
+      [
+        "expo-calendar",
+        {
+          "calendarPermission": "Allow KOPIA to add your class schedule to your calendar.",
+          "writeOnlyCalendarPermission": "Allow KOPIA to add your class schedule to your calendar.",
+          "remindersPermission": false,
+          "writeOnlyAccess": true
+        }
+      ],
+      [
+        "react-native-android-widget",
+        {
+          "widgets": [
+            {
+              "name": "BalanceWidget",
+              "label": "Printer balance",
+              "description": "Your printer balance at a glance.",
+              "minWidth": "140dp",
+              "minHeight": "120dp",
+              "maxResizeWidth": "300dp",
+              "maxResizeHeight": "200dp",
+              "resizeMode": "horizontal|vertical",
+              "updatePeriodMillis": 1800000
+            },
+            {
+              "name": "LectureWidget",
+              "label": "Next lecture",
+              "description": "Time and location of your next class.",
+              "minWidth": "180dp",
+              "minHeight": "120dp",
+              "maxResizeWidth": "380dp",
+              "maxResizeHeight": "220dp",
+              "resizeMode": "horizontal|vertical",
+              "updatePeriodMillis": 1800000
+            },
+            {
+              "name": "TransportWidget",
+              "label": "Leaving campus",
+              "description": "Live bus and RS1 departures.",
+              "minWidth": "250dp",
+              "minHeight": "120dp",
+              "maxResizeWidth": "380dp",
+              "maxResizeHeight": "260dp",
+              "resizeMode": "horizontal|vertical",
+              "updatePeriodMillis": 1800000
+            },
+            {
+              "name": "FoodWidget",
+              "label": "Campus menu",
+              "description": "What's on the menu right now.",
+              "minWidth": "250dp",
+              "minHeight": "120dp",
+              "maxResizeWidth": "380dp",
+              "maxResizeHeight": "260dp",
+              "resizeMode": "horizontal|vertical",
+              "updatePeriodMillis": 1800000
+            },
+            {
+              "name": "HomeworkWidget",
+              "label": "Homework due",
+              "description": "Your next assignment deadline.",
+              "minWidth": "140dp",
+              "minHeight": "120dp",
+              "maxResizeWidth": "300dp",
+              "maxResizeHeight": "200dp",
+              "resizeMode": "horizontal|vertical",
+              "updatePeriodMillis": 1800000
+            }
+          ]
+        }
+      ]
+    ],
+    "experiments": {
+      "typedRoutes": true,
+      "reactCompiler": true
+    },
+    "extra": {
+      "apnsEnvironment": "production"
+    }
+  }
+}

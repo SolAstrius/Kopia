@@ -1,0 +1,54 @@
+{
+  "cli": {
+    "version": ">= 16.0.0",
+    "appVersionSource": "remote"
+  },
+  "build": {
+    "development": {
+      "developmentClient": true,
+      "distribution": "internal",
+      "env": {
+        "EXPO_PUBLIC_CAMPUSNET_API_URL": "https://kopia-api.klxn.pethost.app",
+        "EXPO_PUBLIC_BUILD_PROFILE": "development"
+      }
+    },
+    "preview": {
+      "distribution": "internal",
+      "env": {
+        "EXPO_PUBLIC_CAMPUSNET_API_URL": "https://kopia-api.klxn.pethost.app",
+        "EXPO_PUBLIC_BUILD_PROFILE": "preview"
+      },
+      "android": {
+        "buildType": "apk"
+      }
+    },
+    "dogfood-apk": {
+      "distribution": "internal",
+      "env": {
+        "EXPO_PUBLIC_CAMPUSNET_API_URL": "https://kopia-api.klxn.pethost.app",
+        "EXPO_PUBLIC_BUILD_PROFILE": "dogfood-apk"
+      },
+      "android": {
+        "buildType": "apk"
+      }
+    },
+    "dogfood-testflight": {
+      "distribution": "store",
+      "autoIncrement": true,
+      "env": {
+        "EXPO_PUBLIC_CAMPUSNET_API_URL": "https://kopia-api.klxn.pethost.app",
+        "EXPO_PUBLIC_BUILD_PROFILE": "dogfood-testflight"
+      }
+    },
+    "production": {
+      "autoIncrement": true,
+      "env": {
+        "EXPO_PUBLIC_CAMPUSNET_API_URL": "https://kopia-api.klxn.pethost.app",
+        "EXPO_PUBLIC_BUILD_PROFILE": "production"
+      }
+    }
+  },
+  "submit": {
+    "production": {}
+  }
+}

@@ -1,0 +1,94 @@
+kopia.ink {
+	tls internal
+	encode zstd gzip
+
+	# Confessions are anonymous: keep their requests out of the access log.
+	# (This directive is called log_skip from Caddy 2.8; skip_log still works.)
+	@confessions path /v1/confessions /v1/confessions/*
+	skip_log @confessions
+
+	# Access logging is the only record of client-visible 5xx and latency:
+	# the application journal stays near-silent, so without this an edge
+	# fault leaves no trace at all.
+	log {
+		output file /var/log/caddy/campusplus-access.log {
+			roll_size 64MiB
+			roll_keep 7
+			roll_keep_for 336h
+		}
+		format json
+	}
+
+	header {
+		Referrer-Policy "strict-origin-when-cross-origin"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		-Server
+	}
+
+	handle /health {
+		reverse_proxy 127.0.0.1:8787
+	}
+
+	handle /v1/* {
+		reverse_proxy 127.0.0.1:8787
+	}
+
+	# Serve the store listing URLs ahead of the app fallback.
+	@privacy path /privacy /privacy/
+	handle @privacy {
+		root * /var/www/kopia
+		rewrite * /privacy/index.html
+		file_server
+	}
+
+	handle /privacy/* {
+		root * /var/www/kopia
+		file_server
+	}
+
+	@support path /support /support/
+	handle @support {
+		root * /var/www/kopia
+		rewrite * /support/index.html
+		file_server
+	}
+
+	handle {
+		root * /var/www/kopia
+		try_files {path} {path}.html /index.html
+		file_server
+	}
+}
+
+www.kopia.ink {
+	tls internal
+	redir https://kopia.ink{uri} permanent
+}
+
+# API host. Replace with the host your builds target.
+api.example.com {
+	encode zstd gzip
+
+	# Confessions are anonymous: keep their requests out of the access log.
+	# (This directive is called log_skip from Caddy 2.8; skip_log still works.)
+	@confessions path /v1/confessions /v1/confessions/*
+	skip_log @confessions
+
+	log {
+		output file /var/log/caddy/kopia-api-access.log {
+			roll_size 64MiB
+			roll_keep 7
+			roll_keep_for 336h
+		}
+		format json
+	}
+
+	reverse_proxy 127.0.0.1:8787
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "no-referrer"
+	}
+}

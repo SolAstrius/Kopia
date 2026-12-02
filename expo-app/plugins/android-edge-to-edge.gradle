@@ -1,0 +1,113 @@
+import com.android.build.api.instrumentation.AsmClassVisitorFactory
+import com.android.build.api.instrumentation.ClassContext
+import com.android.build.api.instrumentation.ClassData
+import com.android.build.api.instrumentation.FramesComputationMode
+import com.android.build.api.instrumentation.InstrumentationParameters
+import com.android.build.api.instrumentation.InstrumentationScope
+import org.objectweb.asm.ClassVisitor
+import org.objectweb.asm.Label
+import org.objectweb.asm.MethodVisitor
+import org.objectweb.asm.Opcodes
+
+// Expo SDK 57 uses the prebuilt React Native 0.86 AAR. Apply the migration to
+// that AAR's window helpers without recompiling its C++/Hermes code.
+abstract class KopiaEdgeToEdge implements AsmClassVisitorFactory<InstrumentationParameters.None> {
+    private static final String WINDOW_HELPERS = 'com.facebook.react.views.view.WindowUtilKt'
+    private static final String STATUS_BAR = 'com.facebook.react.modules.statusbar.StatusBarModule'
+
+    @Override
+    boolean isInstrumentable(ClassData data) {
+        return data.className == WINDOW_HELPERS || data.className == STATUS_BAR
+    }
+
+    @Override
+    ClassVisitor createClassVisitor(ClassContext context, ClassVisitor nextVisitor) {
+        def className = context.currentClassData.className
+        return new ClassVisitor(Opcodes.ASM9, nextVisitor) {
+            @Override
+            MethodVisitor visitMethod(int access, String name, String descriptor, String signature, String[] exceptions) {
+                def method = super.visitMethod(access, name, descriptor, signature, exceptions)
+
+                if (className == WINDOW_HELPERS && descriptor == '(Landroid/view/Window;)V') {
+                    if (name == 'enableEdgeToEdge') {
+                        // Android 15+ applies edge-to-edge itself. WindowCompat also
+                        // sets legacy bar colors, so only use it on earlier releases.
+                        def legacy = new Label()
+                        method.visitCode()
+                        method.visitFieldInsn(Opcodes.GETSTATIC, 'android/os/Build$VERSION', 'SDK_INT', 'I')
+                        method.visitIntInsn(Opcodes.BIPUSH, 35)
+                        method.visitJumpInsn(Opcodes.IF_ICMPLT, legacy)
+                        method.visitVarInsn(Opcodes.ALOAD, 0)
+                        method.visitInsn(Opcodes.ICONST_0)
+                        method.visitMethodInsn(Opcodes.INVOKESTATIC, 'androidx/core/view/WindowCompat',
+                            'setDecorFitsSystemWindows', '(Landroid/view/Window;Z)V', false)
+                        method.visitInsn(Opcodes.RETURN)
+                        method.visitLabel(legacy)
+                        method.visitVarInsn(Opcodes.ALOAD, 0)
+                        method.visitMethodInsn(Opcodes.INVOKESTATIC, 'androidx/core/view/WindowCompat',
+                            'enableEdgeToEdge', '(Landroid/view/Window;)V', false)
+                        return finish(method)
+                    }
+                    if (name == 'statusBarHide' || name == 'statusBarShow') {
+                        method.visitCode()
+                        method.visitVarInsn(Opcodes.ALOAD, 0)
+                        method.visitVarInsn(Opcodes.ALOAD, 0)
+                        method.visitMethodInsn(Opcodes.INVOKEVIRTUAL, 'android/view/Window',
+                            'getDecorView', '()Landroid/view/View;', false)
+                        method.visitMethodInsn(Opcodes.INVOKESTATIC, 'androidx/core/view/WindowCompat',
+                            'getInsetsController', '(Landroid/view/Window;Landroid/view/View;)Landroidx/core/view/WindowInsetsControllerCompat;', false)
+                        method.visitInsn(Opcodes.DUP)
+                        method.visitInsn(Opcodes.ICONST_2) // BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                        method.visitMethodInsn(Opcodes.INVOKEVIRTUAL, 'androidx/core/view/WindowInsetsControllerCompat',
+                            'setSystemBarsBehavior', '(I)V', false)
+                        method.visitMethodInsn(Opcodes.INVOKESTATIC, 'androidx/core/view/WindowInsetsCompat$Type',
+                            'statusBars', '()I', false)
+                        method.visitMethodInsn(Opcodes.INVOKEVIRTUAL, 'androidx/core/view/WindowInsetsControllerCompat',
+                            name == 'statusBarHide' ? 'hide' : 'show', '(I)V', false)
+                        return finish(method)
+                    }
+                }
+
+                if (className == STATUS_BAR) {
+                    // Retain the React Native 0.86 bridge signatures. This app controls
+                    // status-bar icons, and always draws the background in its own layout.
+                    if ((name == 'setColor' && descriptor == '(DZ)V') ||
+                        (name == 'setTranslucent' && descriptor == '(Z)V')) {
+                        method.visitCode()
+                        return finish(method)
+                    }
+                    if (name == 'getTypedExportedConstants') {
+                        return new MethodVisitor(Opcodes.ASM9, method) {
+                            @Override
+                            void visitMethodInsn(int opcode, String owner, String methodName, String desc, boolean isInterface) {
+                                if (owner == 'android/view/Window' && methodName == 'getStatusBarColor' && desc == '()I') {
+                                    super.visitInsn(Opcodes.POP)
+                                    super.visitInsn(Opcodes.ICONST_0) // Color.TRANSPARENT
+                                } else {
+                                    super.visitMethodInsn(opcode, owner, methodName, desc, isInterface)
+                                }
+                            }
+                        }
+                    }
+                }
+                return method
+            }
+
+            private MethodVisitor finish(MethodVisitor method) {
+                method.visitInsn(Opcodes.RETURN)
+                method.visitMaxs(0, 0) // AGP recomputes frames and stack sizes.
+                method.visitEnd()
+                return null
+            }
+        }
+    }
+}
+
+androidComponents.onVariants(androidComponents.selector().withBuildType('release')) { variant ->
+    variant.instrumentation.transformClassesWith(KopiaEdgeToEdge, InstrumentationScope.ALL) { }
+    variant.instrumentation.setAsmFramesComputationMode(FramesComputationMode.COMPUTE_FRAMES_FOR_INSTRUMENTED_METHODS)
+}
+
+dependencies {
+    implementation('com.google.android.material:material:1.14.0')
+}

@@ -1,0 +1,56 @@
+# macOS / editors
+.DS_Store
+.idea/
+.vscode/
+*.swp
+*.xcuserstate
+xcuserdata/
+
+# Secrets and local configuration
+.env
+.env.*
+!.env.example
+*.jks
+*.keystore
+*.p8
+*.p12
+*.key
+*.pem
+*.mobileprovision
+
+# Dependencies and tool caches
+node_modules/
+.expo/
+.gradle/
+.kotlin/
+Pods/
+DerivedData/
+*.tsbuildinfo
+
+# Generated output
+build/
+dist/
+dist-*/
+web-build/
+coverage/
+*.log
+*.ipa
+*.apk
+*.aab
+*.idsig
+
+# Generated Expo native projects (source of truth is app.json + src/)
+expo-app/ios/
+expo-app/android/
+
+# Local agent state
+.claude/
+.codex/
+
+# Non-public material kept only on this machine (research, ops notes, backups)
+/private/
+expo-app/artifacts/
+
+# Runtime databases and uploaded diagnostics
+campusnet-service/data/
+campusnet-service/diagnostics/

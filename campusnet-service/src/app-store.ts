@@ -252,6 +252,18 @@ export class AppStore {
         created_at INTEGER NOT NULL
       );
       CREATE INDEX IF NOT EXISTS confessions_created_idx ON confessions(created_at DESC);
+      CREATE TABLE IF NOT EXISTS confession_issuance (
+        day TEXT NOT NULL,
+        account_key TEXT NOT NULL,
+        request_hash TEXT NOT NULL,
+        response TEXT NOT NULL,
+        PRIMARY KEY(day, account_key)
+      );
+      CREATE TABLE IF NOT EXISTS confession_redemptions (
+        token_hash TEXT PRIMARY KEY,
+        day TEXT NOT NULL,
+        confession_id TEXT NOT NULL
+      );
       DROP TABLE IF EXISTS confession_likes;
       CREATE TABLE IF NOT EXISTS server_keys (
         name TEXT PRIMARY KEY,
@@ -629,15 +641,25 @@ export class AppStore {
     return { updated, unreadable };
   }
 
-  /** A random key created once per database and stored encrypted with the session secret. */
-  private serverKey(name: string): Buffer {
+  readServerSecret(name: string): string | undefined {
     const row = this.db.prepare("SELECT key_secret FROM server_keys WHERE name = ?").get(name) as
       { key_secret: string } | undefined;
-    if (row) return Buffer.from(this.box.open<string>(row.key_secret), "base64");
+    return row && this.box.open<string>(row.key_secret);
+  }
+
+  saveServerSecret(name: string, value: string): string {
     this.db
       .prepare("INSERT INTO server_keys(name, key_secret) VALUES(?, ?) ON CONFLICT(name) DO NOTHING")
-      .run(name, this.box.seal(randomBytes(32).toString("base64")));
-    return this.serverKey(name);
+      .run(name, this.box.seal(value));
+    return this.readServerSecret(name)!;
+  }
+
+  /** A random key created once per database and stored encrypted with the session secret. */
+  serverKey(name: string): Buffer {
+    return Buffer.from(
+      this.readServerSecret(name) ?? this.saveServerSecret(name, randomBytes(32).toString("base64")),
+      "base64",
+    );
   }
 
   /**
@@ -1281,6 +1303,56 @@ export class AppStore {
     }));
   }
 
+  pruneConfessionTokens(day: string): void {
+    this.db.prepare("DELETE FROM confession_issuance WHERE day < ?").run(day);
+    this.db.prepare("DELETE FROM confession_redemptions WHERE day < ?").run(day);
+    this.db
+      .prepare("DELETE FROM server_keys WHERE name LIKE 'confession-issuer:%' AND name < ?")
+      .run(`confession-issuer:${day}`);
+  }
+
+  confessionIssuance(day: string, accountKey: string): { request_hash: string; response: string } | undefined {
+    return this.db
+      .prepare("SELECT request_hash, response FROM confession_issuance WHERE day=? AND account_key=?")
+      .get(day, accountKey) as { request_hash: string; response: string } | undefined;
+  }
+
+  saveConfessionIssuance(day: string, accountKey: string, requestHash: string, response: string): void {
+    this.db
+      .prepare(
+        `INSERT INTO confession_issuance(day, account_key, request_hash, response)
+      VALUES (?, ?, ?, ?) ON CONFLICT(day, account_key) DO NOTHING`,
+      )
+      .run(day, accountKey, requestHash, response);
+  }
+
+  redeemConfession(day: string, tokenHash: string, body: string): Confession {
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      const existing = this.db
+        .prepare(
+          `SELECT c.id, c.number, c.body, c.created_at
+        FROM confession_redemptions r LEFT JOIN confessions c ON c.id = r.confession_id WHERE r.token_hash = ?`,
+        )
+        .get(tokenHash) as { id: string | null; number: number; body: string; created_at: number } | undefined;
+      if (existing && (!existing.id || existing.body !== body))
+        throw new CampusNetError("This publication token has already been used.", 409, "CONFESSION_TOKEN_USED");
+      const confession = existing?.id
+        ? this.publishedConfession({ ...existing, id: existing.id })
+        : this.addConfession(body);
+      if (!existing) {
+        this.db
+          .prepare("INSERT INTO confession_redemptions(token_hash, day, confession_id) VALUES (?, ?, ?)")
+          .run(tokenHash, day, confession.id);
+      }
+      this.db.exec("COMMIT");
+      return confession;
+    } catch (error) {
+      this.db.exec("ROLLBACK");
+      throw error;
+    }
+  }
+
   addConfession(body: string, requestKey?: string): Confession {
     const id = requestKey ? createHash("sha256").update(`confession:${requestKey}`).digest("hex") : randomUUID();
     this.db
@@ -1295,6 +1367,10 @@ export class AppStore {
       body: string;
       created_at: number;
     };
+    return this.publishedConfession(row);
+  }
+
+  private publishedConfession(row: { id: string; number: number; body: string; created_at: number }): Confession {
     return {
       id: row.id,
       number: row.number,

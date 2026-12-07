@@ -99,22 +99,15 @@ test("diagnostic HTTP routes authenticate, persist encrypted data and deduplicat
   db.close();
 });
 
-test("confessions leave no audit record, even when posted with a CampusNet session", async () => {
+test("legacy Confessions requests leave no audit record", async () => {
   const before = store.auditEvents(100_000).length;
   const headers = { authorization: `Bearer ${session.token}`, "content-type": "application/json" };
   const posted = await app.request("http://test/v1/confessions", {
     method: "POST",
     headers,
-    body: JSON.stringify({ body: "An anonymous post." }),
+    body: JSON.stringify({ body: "A legacy publication request." }),
   });
-  assert.equal(posted.status, 201);
-  const { data } = (await posted.json()) as { data: { id: string } };
-  const voted = await app.request(`http://test/v1/confessions/${data.id}/vote`, {
-    method: "POST",
-    headers,
-    body: JSON.stringify({ vote: 1 }),
-  });
-  assert.equal(voted.status, 200);
+  assert.equal(posted.status, 403);
   assert.equal((await app.request("http://test/v1/confessions", { headers })).status, 200);
   assert.equal(store.auditEvents(100_000).length, before);
 

@@ -34,6 +34,7 @@ import { ReadCache, cacheKey } from "./read-cache.js";
 import type { SessionPayload } from "./session-payload.js";
 import { KeyedSerialQueue } from "./keyed-serial-queue.js";
 import { AppStore, type StoredSession } from "./app-store.js";
+import { ConfessionTokens } from "./confession-tokens.js";
 import { MoodleClient } from "./moodle-client.js";
 import { beginTeamsAuthorization, completeTeamsAuthorization, teamsConfigured, teamsHomework } from "./teams-client.js";
 import { campusEvents } from "./events.js";
@@ -169,6 +170,7 @@ const { current: sessionSecret, previous: previousSessionSecrets } = sessionSecr
 
 const databasePath = process.env.CAMPUSPLUS_DATABASE_PATH ?? "./data/campusplus.sqlite";
 export const store = new AppStore(databasePath, sessionSecret, previousSessionSecrets);
+const confessionTokens = new ConfessionTokens(store, "confessions.kopia");
 store.pruneExpiredCampusSessions();
 store.pruneDiagnostics();
 const retainedAuditEvents = store.pruneAuditEvents();
@@ -240,7 +242,7 @@ app.use("*", async (context, next) =>
     }
   }),
 );
-// Confessions are anonymous: never keep a record that could tie a post or vote to a person.
+// Exclude both token issuance and publication from the application's audit records.
 app.use("/v1/*", async (context, next) => {
   if (context.req.path === "/v1/confessions" || context.req.path.startsWith("/v1/confessions/"))
     disableAuditPersistence();
@@ -635,6 +637,48 @@ app.post("/v1/secanda/balance-shares/:id/pay", async (context) => {
   return context.json({ data: receipt, sessionToken: recipientSession.token });
 });
 
+app.get("/v1/confessions/publication", async (context) => {
+  limitSource(context, "confession-config", 60, 1_200);
+  return context.json({ data: await confessionTokens.config() });
+});
+
+app.post("/v1/confessions/publish", async (context) => {
+  if (context.req.header("Authorization") || context.req.header("Cookie")) {
+    return context.json(
+      {
+        error: {
+          code: "CONFESSION_CREDENTIALS_NOT_ALLOWED",
+          message: "Publish using only a single-use token.",
+        },
+      },
+      400,
+    );
+  }
+  limitSource(context, "confession-publish", 30, 600);
+  const input = z
+    .strictObject({
+      token: z.string().max(512),
+      body: socialPostSchema.shape.body,
+    })
+    .safeParse(await context.req.json().catch(() => undefined));
+  if (!input.success) {
+    return context.json({ error: { code: "INVALID_REQUEST", message: "Invalid publication request." } }, 400);
+  }
+  return context.json({ data: await confessionTokens.redeem(input.data.token, input.data.body) }, 201);
+});
+
+app.post("/v1/confessions", confessionsReadOnly);
+app.post("/v1/confessions/:id/vote", confessionsReadOnly);
+
+function confessionsReadOnly(context: Context<AppEnv>) {
+  return context.json(
+    {
+      error: { code: "CONFESSIONS_READ_ONLY", message: "This version of Confessions is read-only." },
+    },
+    403,
+  );
+}
+
 app.post("/v1/confessions/session", (context) => {
   limitSource(context, "confession-session", 30, 600);
   const actorId = `anonymous:${randomUUID()}`;
@@ -939,17 +983,22 @@ app.get("/v1/confessions", (context) => {
     data = store.confessions(50, socialCursor(context.req.query("before")), actor);
   return context.json({ data, nextCursor: nextSocialCursor(data, false), sessionToken: session.token });
 });
-app.post("/v1/confessions/:id/vote", async (context) => {
+app.post("/v1/confessions/publication/tokens", async (context) => {
+  const session = requireCampusSession(context.get("session"));
+  const username = session.campusNet.username?.trim();
+  if (!username) throw new SessionExpiredError("Sign in to CampusNet to request publication tokens.");
+  limitSource(context, "confession-issuance", 30, 600);
   const input = z
-      .object({ vote: z.union([z.literal(-1), z.literal(0), z.literal(1)]) })
-      .parse(await context.req.json()),
-    session = context.get("session");
-  const actor = confessionActor(session);
-  limitSource(context, "confession-vote", 120, 1_200);
-  requestBudget.consume(`confession-vote-actor:${actor}`, 60);
+    .strictObject({
+      day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/u),
+      requests: z.tuple([z.string().max(512), z.string().max(512)]),
+    })
+    .safeParse(await context.req.json().catch(() => undefined));
+  if (!input.success) {
+    return context.json({ error: { code: "INVALID_REQUEST", message: "Invalid token request." } }, 400);
+  }
   return context.json({
-    data: store.voteConfession(z.string().min(1).max(128).parse(context.req.param("id")), actor, input.vote),
-    sessionToken: session.token,
+    data: { responses: await confessionTokens.issue(username, input.data.day, input.data.requests) },
   });
 });
 app.post("/v1/events", async (context) => {
@@ -957,21 +1006,6 @@ app.post("/v1/events", async (context) => {
     input = eventPostSchema.parse(await context.req.json());
   return context.json({ data: store.addCommunityEvent(session.userId, input), sessionToken: session.token }, 201);
 });
-app.post("/v1/confessions", async (context) => {
-  const input = socialPostSchema.parse(await context.req.json()),
-    session = context.get("session");
-  const actor = confessionActor(session);
-  limitSource(context, "confession-post", 30, 600);
-  requestBudget.consume(`confession-post-actor:${actor}`, 12);
-  return context.json(
-    {
-      data: store.addConfession(input.body, input.requestId ? `${actor}:${input.requestId}` : undefined),
-      sessionToken: session.token,
-    },
-    201,
-  );
-});
-
 app.onError(async (error, context) => {
   const startedAt = Date.now();
   let response: Response;

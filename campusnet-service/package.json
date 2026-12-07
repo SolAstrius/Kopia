@@ -19,6 +19,7 @@
     "format:check": "sh ./script/run_with_node.sh ./node_modules/prettier/bin/prettier.cjs --check \"src/**/*.ts\""
   },
   "dependencies": {
+    "@cloudflare/privacypass-ts": "0.8.0",
     "@hono/node-server": "^2.1.11",
     "cheerio": "^1.1.2",
     "fetch-cookie": "^3.1.0",
@@ -34,5 +35,10 @@
   },
   "engines": {
     "node": "^22.13.0 || >=24.0.0"
+  },
+  "overrides": {
+    "@cloudflare/blindrsa-ts": {
+      "sjcl": "1.0.9"
+    }
   }
 }

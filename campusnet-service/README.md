@@ -16,7 +16,7 @@ Use Node.js 24 LTS or Node 22.13+. Node 23 is intentionally unsupported.
 - Keep `CAMPUSNET_SESSION_SECRET` server-side. Do not put it in an `EXPO_PUBLIC_*` variable. It can also be read from a file (`CAMPUSNET_SESSION_SECRET_FILE`) or a systemd credential of the same name, so the key need not live next to the database; see `deploy/campusplus.service`.
 - The database and its WAL files are created readable by the service account only (`0600`, directory `0700`).
 - HTTP audit events keep correlation IDs, timings, status and URL paths for seven days. Set `KOPIA_AUDIT_CAPTURE_PAYLOADS=true` temporarily if you need encrypted, redacted response excerpts and headers for diagnosis. Excerpts can contain student data. SECANDA lifecycle events have their own encrypted history.
-- Confession posts have no author field and confession requests are omitted from the application audit log and the example Caddy access logs. For signed-in votes the server can recompute a per-confession pseudonym from the account ID and its key. Guest sessions and write actions have temporary request limits.
+- Confessions public posts contain no account identifier or IP address. The application audit log and the example Caddy access logs omit Confessions requests. The hosting infrastructure can see network IPs and request times and use them to correlate activity. Previously recorded votes still count, and signed-in voters can still see their old votes.
 
 ## Run
 
@@ -94,6 +94,13 @@ Teams routes below are retained for a future release and currently return 404. S
 - `GET /health`
 
 Every authenticated read returns `sessionToken`. Clients should save it; the current implementation keeps the opaque app token stable while refreshing its upstream cookies.
+
+### Confessions publication
+
+- `POST /v1/confessions/session` obtains a guest session for reading `GET /v1/confessions`. Legacy clients can read the feed. Legacy publication and voting routes return `CONFESSIONS_READ_ONLY`.
+- `GET /v1/confessions/publication` returns `data: { day, challenge, issuerKey, quota }`. The day rolls over at midnight in `Europe/Warsaw`. The client uses the public Privacy Pass blind RSA suite with SHA-384 PSS to construct two independent blinded requests from the challenge and public key. Binary values in these endpoints use base64url without padding.
+- `POST /v1/confessions/publication/tokens` takes the CampusNet bearer session and `{ day, requests: [request1, request2] }`, and returns `data: { responses: [signature1, signature2] }` in request order. Persist both client blinding states through issuance and retry with the same pair on transport failure. A different pair for that CampusNet login on the same day returns `CONFESSION_QUOTA_ISSUED`. Login casing and multiple KOPIA sessions share one quota. The issuance record keeps a keyed account pseudonym and the blinded exchange so a client can recover the same two responses.
+- `POST /v1/confessions/publish` takes `{ token, body }` with one finalized token and accepts no session authorization or cookies. A retry of the same text with the same token returns the original post. A new text with a spent token returns `CONFESSION_TOKEN_USED`. Yesterday's tokens expire at midnight. Each day's signing key, quota, and single-use records live in SQLite and survive process restarts. Earlier days' rows are pruned on the first token operation of the new day.
 
 ### Teams setup
 

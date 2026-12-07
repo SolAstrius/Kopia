@@ -34,6 +34,8 @@ if ! grep -Eq '^reactNativeArchitectures=arm64-v8a$' "$app_root/android/gradle.p
 fi
 
 java_home="${KOPIA_JAVA_HOME:-$(/usr/libexec/java_home -v 21)}"
+# R8 needs more heap than the generated Gradle defaults for this release.
+gradle_jvm_args="${KOPIA_ANDROID_GRADLE_JVM_ARGS:--Xmx6g -XX:MaxMetaspaceSize=1g -XX:ActiveProcessorCount=8}"
 android_sdk="${ANDROID_HOME:-$HOME/Library/Android/sdk}"
 if [[ ! -d "$android_sdk" ]]; then
   echo "Android SDK not found at $android_sdk. Set ANDROID_HOME and retry." >&2
@@ -43,6 +45,7 @@ fi
   cd "$app_root/android"
   ANDROID_HOME="$android_sdk" JAVA_HOME="$java_home" ./gradlew \
     assembleRelease \
+    "-Dorg.gradle.jvmargs=$gradle_jvm_args" \
     -PreactNativeArchitectures=arm64-v8a
 )
 

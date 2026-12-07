@@ -5,6 +5,7 @@ import { diagnostics } from "@/diagnostics/client-log";
 import { shouldAutoReportApiFailure } from "@/diagnostics/policy";
 import { ApiError, apiBaseUrl, apiHostLabel } from "./base-url";
 import { isNameResolutionFailure, withTransportRetries } from "./transport-retry";
+import type { PublicationConfig } from "@/confessions/privacy-pass";
 import type {
   CampusNetUser,
   Course,
@@ -39,6 +40,7 @@ async function rawRequest<T>(
   const baseUrl = apiBaseUrl();
   const startedAt = Date.now();
   const operation = `${init.method ?? "GET"} ${path.split("?")[0]}`;
+  const collectDiagnostics = !/^\/v1\/confessions(?:[/?]|$)/u.test(path);
   try {
     response = await withTransportRetries(
       () =>
@@ -56,6 +58,7 @@ async function rawRequest<T>(
         attempts: mayRetry ? 3 : 1,
         signal: controller.signal,
         onRetry: ({ attempt, delayMs, cause }) => {
+          if (!collectDiagnostics) return;
           diagnostics.record("info", "api", "API transport retry scheduled", {
             operation,
             attempt,
@@ -76,8 +79,8 @@ async function rawRequest<T>(
       apiHost: apiHostLabel(),
       cause: cause instanceof Error ? cause.message : String(cause),
     };
-    diagnostics.record("warn", "api", "API transport failed", failureMeta);
-    if (shouldAutoReportApiFailure(null, Boolean(externalSignal?.aborted))) {
+    if (collectDiagnostics) diagnostics.record("warn", "api", "API transport failed", failureMeta);
+    if (collectDiagnostics && shouldAutoReportApiFailure(null, Boolean(externalSignal?.aborted))) {
       diagnostics.capture(new Error(`${operation} transport failed`), "api-transport", false, failureMeta);
     }
     if (externalSignal?.aborted) throw cause;
@@ -112,18 +115,20 @@ async function rawRequest<T>(
     externalSignal?.removeEventListener("abort", cancel);
   }
   const body = (await response.json().catch(() => ({}))) as ErrorBody & T;
-  diagnostics.record(
-    response.ok ? "info" : "warn",
-    "api",
-    response.ok ? "API request completed" : "API request rejected",
-    {
-      operation,
-      status: response.status,
-      durationMs: Date.now() - startedAt,
-      code: body.error?.code,
-    },
-  );
-  if (shouldAutoReportApiFailure(response.status)) {
+  if (collectDiagnostics) {
+    diagnostics.record(
+      response.ok ? "info" : "warn",
+      "api",
+      response.ok ? "API request completed" : "API request rejected",
+      {
+        operation,
+        status: response.status,
+        durationMs: Date.now() - startedAt,
+        code: body.error?.code,
+      },
+    );
+  }
+  if (collectDiagnostics && shouldAutoReportApiFailure(response.status)) {
     diagnostics.capture(new Error(`${operation} failed with HTTP ${response.status}`), "api-response", false, {
       operation,
       status: response.status,
@@ -282,20 +287,25 @@ export const campusNetApi = {
     );
   },
 
-  postConfession(sessionToken: string, body: string, requestId?: string) {
-    return request<SessionEnvelope<Confession>>("/v1/confessions", {
+  confessionPublication() {
+    return request<{ data: PublicationConfig }>("/v1/confessions/publication", { timeoutMs: 15_000 });
+  },
+  issueConfessionTokens(sessionToken: string, day: string, requests: [string, string]) {
+    return rawRequest<{ data: { responses: [string, string] } }>("/v1/confessions/publication/tokens", {
       method: "POST",
       sessionToken,
-      body: JSON.stringify({ body, requestId }),
+      body: JSON.stringify({ day, requests }),
       timeoutMs: 15_000,
+      retryTransport: true,
     });
   },
-  voteConfession(sessionToken: string, id: string, vote: -1 | 0 | 1) {
-    return request<SessionEnvelope<Confession>>(`/v1/confessions/${encodeURIComponent(id)}/vote`, {
+  postConfession(token: string, body: string) {
+    return rawRequest<{ data: Confession }>("/v1/confessions/publish", {
       method: "POST",
-      sessionToken,
-      body: JSON.stringify({ vote }),
+      credentials: "omit",
+      body: JSON.stringify({ token, body }),
       timeoutMs: 15_000,
+      retryTransport: true,
     });
   },
   transit() {

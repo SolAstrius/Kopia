@@ -2,7 +2,7 @@
   "expo": {
     "name": "KOPIA",
     "slug": "campusplus",
-    "version": "1.0.0",
+    "version": "1.0.1",
     "orientation": "portrait",
     "icon": "./assets/images/icon-campusplus.png",
     "scheme": [
@@ -12,7 +12,7 @@
     "userInterfaceStyle": "light",
     "ios": {
       "bundleIdentifier": "com.vladimirlezhnev.kopia",
-      "buildNumber": "60",
+      "buildNumber": "61",
       "icon": "./assets/images/icon-campusplus.png",
       "config": {
         "usesNonExemptEncryption": false
@@ -40,7 +40,7 @@
         "android.permission.WRITE_EXTERNAL_STORAGE"
       ],
       "package": "com.kopia.kopia",
-      "versionCode": 25,
+      "versionCode": 26,
       "softwareKeyboardLayoutMode": "resize",
       "predictiveBackGestureEnabled": false
     },

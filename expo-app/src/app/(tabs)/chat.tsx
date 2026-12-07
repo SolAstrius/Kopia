@@ -25,17 +25,27 @@ import { DrawnButton } from "@/components/drawn-button";
 import { SketchFrame } from "@/components/drawably-native";
 import { SketchCard, SketchChip } from "@/components/sketch-components";
 import { EmptyState } from "@/components/feedback";
+import { publishConfession } from "@/confessions/publish";
 import { ScreenHeading } from "@/components/screen-heading";
 import { colors, fonts, spacing } from "@/theme/tokens";
 import { initials } from "@/utils/format";
 type Room = "global" | "confessions";
-type Post = { room: Room; body: string; requestId: string; owner: string; token: string; replyToId?: string };
+type Post = {
+  room: Room;
+  body: string;
+  requestId: string;
+  owner: string;
+  token: string;
+  publicationOwner: string;
+  replyToId?: string;
+};
 function time(value: string) {
   return new Date(value).toLocaleString("en", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 }
 export default function ChatRoute() {
   const { sessionToken, user } = useSession();
   const owner = user?.userId ?? user?.username ?? "";
+  const publicationOwner = user?.username ?? owner;
   const currentOwner = useRef("");
   const insets = useSafeAreaInsets(),
     client = useQueryClient();
@@ -160,10 +170,10 @@ export default function ChatRoute() {
     }
   }, [anonymousToken, query.error, room, sessionToken]);
   const post = useMutation({
-    mutationFn: async (value: Post): Promise<{ data: ChatMessage | Confession; sessionToken: string }> =>
+    mutationFn: async (value: Post): Promise<{ data: ChatMessage | Confession }> =>
       value.room === "global"
         ? campusNetApi.sendChat(value.token, value.body, value.requestId, value.replyToId)
-        : campusNetApi.postConfession(value.token, value.body, value.requestId),
+        : publishConfession(value.publicationOwner, value.token, value.body),
     onSuccess: (result, value) => {
       if (currentOwner.current !== value.owner) return;
       client.setQueryData<InfiniteData<FeedPage>>(["social", value.owner, value.room], (current) => {
@@ -191,7 +201,7 @@ export default function ChatRoute() {
   });
   const send = () => {
     const body = drafts[room].trim();
-    if (!body || !requestToken || post.isPending) return;
+    if (!body || !sessionToken || (room === "confessions" && !publicationOwner) || post.isPending) return;
     const previous = requests.current[room];
     const id = previous?.body === body ? previous.id : randomUUID();
     requests.current[room] = { body, id };
@@ -200,28 +210,13 @@ export default function ChatRoute() {
       room,
       requestId: id,
       owner: socialOwner,
-      token: requestToken,
+      token: sessionToken,
+      publicationOwner,
       replyToId: room === "global" ? replyingTo?.id : undefined,
     });
   };
-  const vote = useMutation({
-    mutationFn: ({ id, value }: { id: string; value: -1 | 0 | 1 }) => {
-      if (!requestToken) throw new Error("Confessions is still opening.");
-      return campusNetApi.voteConfession(requestToken, id, value);
-    },
-    onSuccess: (result) =>
-      client.setQueriesData<InfiniteData<FeedPage>>({ queryKey: ["social", socialOwner, "confessions"] }, (current) =>
-        current
-          ? {
-              ...current,
-              pages: current.pages.map((page) => ({
-                ...page,
-                data: page.data.map((item) => (item.id === result.data.id ? result.data : item)),
-              })),
-            }
-          : current,
-      ),
-  });
+  const cannotSend =
+    post.isPending || !sessionToken || !drafts[room].trim() || (room === "confessions" && !publicationOwner);
   const rows = useMemo(() => {
     const pages = query.data?.pages ?? [];
     const items = (room === "global" ? [...pages].reverse() : pages).flatMap((p) => p.data);
@@ -245,7 +240,7 @@ export default function ChatRoute() {
       >
         <ScreenHeading
           title={room === "global" ? "chat" : "confessions"}
-          subtitle={room === "global" ? undefined : "Post anonymously"}
+          subtitle={room === "global" ? undefined : "Up to two anonymous posts per day"}
         />
         <View style={styles.roomTabs}>
           <SketchChip
@@ -270,10 +265,7 @@ export default function ChatRoute() {
       </View>
       {room === "global" && !sessionToken ? (
         <View style={styles.guest}>
-          <EmptyState
-            title="Connect CampusNet to join the chat"
-            detail="You can read and post in Confessions as a guest."
-          />
+          <EmptyState title="Connect CampusNet to join the chat" detail="You can read Confessions as a guest." />
           <DrawnButton label="Connect CampusNet" onPress={() => router.push("/login")} />
         </View>
       ) : (
@@ -364,83 +356,90 @@ export default function ChatRoute() {
               room === "global" ? (
                 <Message message={item as ChatMessage} onReply={() => setReplyingTo(item as ChatMessage)} />
               ) : (
-                <ConfessionCard item={item as Confession} onVote={(value) => vote.mutate({ id: item.id, value })} />
+                <ConfessionCard item={item as Confession} />
               )
             }
           />
-          <View style={[styles.composer, { paddingBottom: composerBottom }]}>
-            {post.isError ? (
-              <Text style={{ fontFamily: fonts.regular, fontSize: 12, color: colors.error }}>
-                Couldn’t send. Tap send to retry.
-              </Text>
-            ) : null}
-            {replyingTo ? (
-              <View
-                style={{
-                  flexDirection: "row",
-                  alignItems: "center",
-                  gap: 10,
-                  borderLeftWidth: 3,
-                  borderLeftColor: colors.blue,
-                  paddingLeft: 10,
-                }}
-              >
-                <View style={{ flex: 1 }}>
-                  <Text style={{ fontFamily: fonts.semibold, fontSize: 11, color: colors.blue }}>
-                    Replying to {replyingTo.authorName}
-                  </Text>
-                  <Text numberOfLines={1} style={{ fontFamily: fonts.regular, fontSize: 12, color: colors.muted }}>
-                    {replyingTo.body}
-                  </Text>
+          {room === "confessions" && !sessionToken ? (
+            <View style={[styles.composer, { paddingBottom: composerBottom }]}>
+              <DrawnButton label="Connect CampusNet to post" onPress={() => router.push("/login")} />
+            </View>
+          ) : (
+            <View style={[styles.composer, { paddingBottom: composerBottom }]}>
+              {post.isError ? (
+                <Text style={{ fontFamily: fonts.regular, fontSize: 12, color: colors.error }}>
+                  {room === "confessions" && post.error instanceof Error
+                    ? post.error.message
+                    : "Couldn’t send. Tap send to retry."}
+                </Text>
+              ) : null}
+              {replyingTo ? (
+                <View
+                  style={{
+                    flexDirection: "row",
+                    alignItems: "center",
+                    gap: 10,
+                    borderLeftWidth: 3,
+                    borderLeftColor: colors.blue,
+                    paddingLeft: 10,
+                  }}
+                >
+                  <View style={{ flex: 1 }}>
+                    <Text style={{ fontFamily: fonts.semibold, fontSize: 11, color: colors.blue }}>
+                      Replying to {replyingTo.authorName}
+                    </Text>
+                    <Text numberOfLines={1} style={{ fontFamily: fonts.regular, fontSize: 12, color: colors.muted }}>
+                      {replyingTo.body}
+                    </Text>
+                  </View>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="Cancel reply"
+                    style={styles.cancelReply}
+                    onPress={() => setReplyingTo(null)}
+                  >
+                    <Text style={{ fontSize: 20, color: colors.muted }}>×</Text>
+                  </Pressable>
+                </View>
+              ) : null}
+              <View style={styles.composerRow}>
+                <View style={[styles.inputShell, { height: composerHeight }]}>
+                  <SketchFrame fill={colors.surface} radius={999} seed={601} stroke={colors.line} strokeWidth={1.2} />
+                  <TextInput
+                    value={drafts[room]}
+                    onChangeText={(body) => setDrafts((current) => ({ ...current, [room]: body }))}
+                    multiline
+                    maxLength={1000}
+                    accessibilityLabel={room === "global" ? "Message the campus" : "Anonymous confession"}
+                    placeholder={room === "global" ? "message the campus…" : "write anonymously…"}
+                    placeholderTextColor={colors.metaOnMarker}
+                    onContentSizeChange={(e) =>
+                      setComposerHeight(
+                        drafts[room] ? Math.max(48, Math.min(120, e.nativeEvent.contentSize.height)) : 48,
+                      )
+                    }
+                    style={styles.input}
+                  />
                 </View>
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel="Cancel reply"
-                  style={styles.cancelReply}
-                  onPress={() => setReplyingTo(null)}
+                  accessibilityLabel={post.isPending ? "Sending" : "Send message"}
+                  disabled={cannotSend}
+                  onPress={send}
+                  style={[styles.sendButton, { opacity: cannotSend ? 0.35 : 1 }]}
                 >
-                  <Text style={{ fontSize: 20, color: colors.muted }}>×</Text>
+                  <SketchFrame
+                    shape="circle"
+                    treatment="solid"
+                    fill={colors.bluePressed}
+                    stroke={colors.bluePressed}
+                    seed={617}
+                  />
+                  <SendHorizontal color="white" size={23} strokeWidth={2.2} />
                 </Pressable>
               </View>
-            ) : null}
-            <View style={styles.composerRow}>
-              <View style={[styles.inputShell, { height: composerHeight }]}>
-                <SketchFrame fill={colors.surface} radius={999} seed={601} stroke={colors.line} strokeWidth={1.2} />
-                <TextInput
-                  value={drafts[room]}
-                  onChangeText={(body) => setDrafts((current) => ({ ...current, [room]: body }))}
-                  multiline
-                  maxLength={1000}
-                  accessibilityLabel={room === "global" ? "Message the campus" : "Anonymous confession"}
-                  placeholder={room === "global" ? "message the campus…" : "write anonymously…"}
-                  placeholderTextColor={colors.metaOnMarker}
-                  onContentSizeChange={(e) =>
-                    setComposerHeight(drafts[room] ? Math.max(48, Math.min(120, e.nativeEvent.contentSize.height)) : 48)
-                  }
-                  style={styles.input}
-                />
-              </View>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={post.isPending ? "Sending" : "Send message"}
-                disabled={post.isPending || !requestToken || !drafts[room].trim()}
-                onPress={send}
-                style={[
-                  styles.sendButton,
-                  { opacity: post.isPending || !requestToken || !drafts[room].trim() ? 0.35 : 1 },
-                ]}
-              >
-                <SketchFrame
-                  shape="circle"
-                  treatment="solid"
-                  fill={colors.bluePressed}
-                  stroke={colors.bluePressed}
-                  seed={617}
-                />
-                <SendHorizontal color="white" size={23} strokeWidth={2.2} />
-              </Pressable>
             </View>
-          </View>
+          )}
         </>
       )}
     </KeyboardAvoidingView>
@@ -525,7 +524,7 @@ function Message({ message, onReply }: { message: ChatMessage; onReply: () => vo
     </Pressable>
   );
 }
-function ConfessionCard({ item, onVote }: { item: Confession; onVote: (value: -1 | 0 | 1) => void }) {
+function ConfessionCard({ item }: { item: Confession }) {
   return (
     <SketchCard seed={701 + item.number * 13} style={styles.confessionCard}>
       <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "baseline", gap: 12 }}>
@@ -540,7 +539,6 @@ function ConfessionCard({ item, onVote }: { item: Confession; onVote: (value: -1
         {item.body}
       </Text>
       <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
-        <VoteButton label="↑" active={item.myVote === 1} onPress={() => onVote(item.myVote === 1 ? 0 : 1)} />
         <Text
           style={{
             fontFamily: fonts.semibold,
@@ -550,37 +548,12 @@ function ConfessionCard({ item, onVote }: { item: Confession; onVote: (value: -1
             color: item.score < 0 ? colors.error : colors.ink,
           }}
         >
-          {item.score}
+          Score {item.score}
         </Text>
-        <VoteButton label="↓" active={item.myVote === -1} onPress={() => onVote(item.myVote === -1 ? 0 : -1)} />
       </View>
     </SketchCard>
   );
 }
-function VoteButton({ label, active, onPress }: { label: string; active: boolean; onPress: () => void }) {
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={label === "↑" ? "Upvote" : "Downvote"}
-      accessibilityState={{ selected: active }}
-      onPress={onPress}
-      style={styles.voteButton}
-    >
-      <SketchFrame
-        fill={colors.marker}
-        radius={15}
-        seed={label === "↑" ? 809 : 827}
-        stroke={active ? colors.blue : colors.lineStrong}
-        strokeWidth={active ? 1.4 : 1.1}
-        treatment={active ? "scribble" : "outline"}
-      />
-      <Text style={{ fontFamily: fonts.semibold, fontSize: 18, color: active ? colors.blue : colors.muted }}>
-        {label}
-      </Text>
-    </Pressable>
-  );
-}
-
 const styles = {
   screen: { flex: 1, backgroundColor: colors.paper },
   header: { paddingBottom: 8, gap: spacing.sectionGap, borderBottomWidth: 1, borderBottomColor: colors.divider },
@@ -636,12 +609,5 @@ const styles = {
     gap: 10,
     backgroundColor: colors.surface,
     borderRadius: 23,
-  },
-  voteButton: {
-    minWidth: spacing.touchTarget,
-    height: spacing.touchTarget,
-    alignItems: "center" as const,
-    justifyContent: "center" as const,
-    position: "relative" as const,
   },
 };

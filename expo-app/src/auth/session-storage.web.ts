@@ -30,6 +30,12 @@ export const sessionStorage = {
       Promise.resolve().then(() => window.localStorage.removeItem(ACCOUNT_MODE_KEY)),
     ]);
   },
+  async readConfessionPublication(account: string) {
+    return window.localStorage.getItem(`confessions.publication.v1.${account}`);
+  },
+  async writeConfessionPublication(account: string, value: string) {
+    window.localStorage.setItem(`confessions.publication.v1.${account}`, value);
+  },
   async readConfessionsSession() {
     return typeof window === "undefined" ? null : window.localStorage.getItem(CONFESSIONS_SESSION_KEY);
   },

@@ -26,6 +26,9 @@ export const sessionStorage = {
       SecureStore.deleteItemAsync(ACCOUNT_MODE_KEY),
     ]);
   },
+  readConfessionPublication: (account: string) => SecureStore.getItemAsync(`confessions.publication.v1.${account}`),
+  writeConfessionPublication: (account: string, value: string) =>
+    SecureStore.setItemAsync(`confessions.publication.v1.${account}`, value, KEYCHAIN_OPTIONS),
   readConfessionsSession: () => SecureStore.getItemAsync(CONFESSIONS_SESSION_KEY),
   writeConfessionsSession: (value: string) =>
     SecureStore.setItemAsync(CONFESSIONS_SESSION_KEY, value, KEYCHAIN_OPTIONS),

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { Buffer } from "node:buffer";
 import test from "node:test";
 import { Token, publicVerif } from "@cloudflare/privacypass-ts";
 import { blindPublicationRequests, finalizePublicationTokens } from "../src/confessions/privacy-pass.ts";
